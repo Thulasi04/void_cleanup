@@ -1,0 +1,316 @@
+@import "tailwindcss";
+:root {
+  font:
+    13px Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  color: #d5dae2;
+  background: #0e1013;
+  color-scheme: dark;
+  --line: 1px solid #303339;
+  --accent: #77dbbf;
+}
+#root {
+  height: 100dvh;
+  min-width: 850px;
+  min-height: 660px;
+  display: flex;
+  flex-direction: column;
+}
+fieldset,
+section,
+footer {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+fieldset,
+section,
+i,
+.viewer,
+.rail {
+  flex: 1;
+  min-width: 0;
+}
+header,
+main,
+.bar,
+nav,
+button,
+a,
+.track,
+label,
+.viewer,
+.pane,
+.lane,
+.status {
+  display: flex;
+  align-items: center;
+}
+header,
+.bar,
+.status {
+  padding: 0 14px;
+  gap: 8px;
+  background: #1c1f24;
+  border-bottom: var(--line);
+  height: 43px;
+  flex: none;
+}
+header {
+  height: 56px;
+  padding: 0 19px;
+  gap: 13px;
+}
+strong {
+  font-size: 17px;
+  letter-spacing: 3px;
+  color: white;
+}
+svg {
+  width: 16px;
+  height: 16px;
+}
+.brand {
+  width: 26px;
+  height: 26px;
+  color: var(--accent);
+}
+button,
+a {
+  border-radius: 5px;
+  gap: 7px;
+  justify-content: center;
+  cursor: pointer;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+button:hover,
+a:hover {
+  background: #343942;
+}
+button:disabled,
+.disabled {
+  pointer-events: none;
+  opacity: 0.38;
+}
+.primary {
+  background: var(--accent);
+  color: #0a231d;
+  font-weight: 650;
+  padding: 9px 14px;
+}
+.primary:hover {
+  background: #a2f1dc;
+}
+.on {
+  background: #27403c;
+  color: var(--accent);
+}
+main {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+nav,
+aside,
+footer {
+  background: #191c21;
+}
+nav {
+  flex-direction: column;
+  padding: 10px 6px;
+  gap: 5px;
+  border-right: var(--line);
+}
+nav button {
+  width: 60px;
+  flex-direction: column;
+  font-size: 11px;
+  padding: 12px 0;
+  color: #b2bac4;
+}
+nav svg {
+  width: 19px;
+  height: 19px;
+}
+.viewer,
+.pane {
+  justify-content: center;
+  overflow: hidden;
+  min-height: 0;
+}
+.viewer {
+  background: radial-gradient(ellipse, #171a20, #0b0c0f);
+}
+.pane {
+  container-type: size;
+  flex: 1;
+  height: 100%;
+  position: relative;
+}
+.pane > div {
+  position: relative;
+}
+video,
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  touch-action: none;
+}
+.empty {
+  text-align: center;
+  padding: 48px 80px;
+  border: 1px dashed #41474e;
+  border-radius: 12px;
+}
+.empty svg:not(button svg) {
+  width: 36px;
+  height: 36px;
+  margin: auto;
+  color: var(--accent);
+}
+h2 {
+  font-size: 20px;
+  font-weight: 550;
+  margin-top: 16px;
+}
+.empty button {
+  margin: 22px auto 0;
+}
+aside {
+  width: 295px;
+  overflow: auto;
+  border-left: var(--line);
+}
+b {
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  color: #b8c0cc;
+}
+.track {
+  padding: 10px 12px;
+  gap: 8px;
+  cursor: pointer;
+}
+.chosen {
+  background: #2a3038;
+}
+.thumb {
+  width: 43px;
+  height: 36px;
+  border: 2px solid;
+  border-radius: 5px;
+  background-size: cover;
+}
+.track button {
+  padding: 4px;
+}
+small {
+  display: block;
+  margin-top: 3px;
+}
+article {
+  border-top: var(--line);
+  padding: 15px;
+}
+label {
+  margin: 12px 0;
+  gap: 9px;
+  font-size: 12px;
+}
+input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+input[type="range"] {
+  height: 4px;
+  width: 100px;
+}
+label input[type="range"],
+.lane input {
+  flex: 1;
+}
+.wide {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid #424850;
+}
+.wide:not(.primary) {
+  background: #2a3038;
+}
+textarea {
+  background: #101215;
+  padding: 10px;
+  border: var(--line);
+  border-radius: 4px;
+  width: 100%;
+  font-size: 12px;
+  min-height: 60px;
+}
+p,
+small,
+.muted,
+.status {
+  color: #99a3b0;
+  font-size: 12px;
+}
+p {
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.warn {
+  color: #e9b879;
+}
+footer {
+  height: 19vh;
+  min-height: 135px;
+  border-top: var(--line);
+}
+.scroll {
+  overflow: auto;
+  padding: 0 16px 8px;
+}
+.lane {
+  height: 30px;
+  font: 11px monospace;
+}
+.lane span {
+  width: 92px;
+}
+.rail {
+  height: 21px;
+  position: relative;
+  background: repeating-linear-gradient(
+    90deg,
+    #272b32 0 39px,
+    #373b44 39px 40px
+  );
+  cursor: crosshair;
+}
+.rail div {
+  position: absolute;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.62;
+}
+.rail .head {
+  height: 140%;
+  top: -20%;
+  width: 2px;
+  background: white;
+  opacity: 1;
+}
+.status {
+  height: auto;
+  min-height: 29px;
+  font-size: 11px;
+  border-top: var(--line);
+  overflow-wrap: anywhere;
+}
