@@ -8,22 +8,86 @@ CHECKPOINT = ROOT / "models/sam2/checkpoints/sam2.1_hiera_tiny.pt"
 
 
 @lru_cache
-def predictor():
+def predictor(device):
     from sam2.build_sam import build_sam2_video_predictor
 
     return build_sam2_video_predictor(
         "configs/sam2.1/sam2.1_hiera_t.yaml",
         str(CHECKPOINT),
-        device=os.getenv("SAM_DEVICE", "cpu"),
+        device=device,
     )
 
 
+class Frames:
+    """Keep only the current normalized frame, not an eager T x 1024² tensor."""
+
+    def __init__(self, directory, size):
+        self.directory, self.size = directory, size
+
+    def __getitem__(self, i):
+        import torch
+        from sam2.utils.misc import _load_img_as_tensor
+
+        image, _, _ = _load_img_as_tensor(
+            str(self.directory / f"{i:08}.jpg"), self.size
+        )
+        image = image.float()
+        return (
+            image - torch.tensor([0.485, 0.456, 0.406])[:, None, None]
+        ) / torch.tensor([0.229, 0.224, 0.225])[:, None, None]
+
+
+def unload_model():
+    from .gpu_manager import release
+
+    predictor.cache_clear()
+    release()
+
+
 def run(d, m, r, progress=None):
-    import torch
+    from . import gpu_manager as gpu
+
+    hw = gpu.inspect()
+    cuda = (
+        hw["compatible"]
+        and hw["free"] > gpu.RESERVE
+        and os.getenv("SAM_DEVICE", "auto") != "cpu"
+    )
+    if progress:
+        progress("Segmentation · loading SAM 2.1")
+    try:
+        if cuda:
+            try:
+                return _run(d, m, r, progress, "cuda")
+            except RuntimeError as exc:
+                if (
+                    "cuda" not in str(exc).lower()
+                    and "out of memory" not in str(exc).lower()
+                ):
+                    raise
+            unload_model()
+            if progress:
+                progress("SAM CUDA failed · retrying on CPU")
+        return _run(d, m, r, progress, "cpu")
+    finally:
+        if progress or cuda:
+            unload_model()
+
+
+def _run(d, m, r, progress, device):
+    import torch, tempfile, shutil
+    from pathlib import Path
 
     with torch.inference_mode():
-        model = predictor()
-        state = model.init_state(str(d / "frames"), offload_video_to_cpu=True)
+        model = predictor(device)
+        # The pinned predictor warms up on frame zero during initialization.
+        with tempfile.TemporaryDirectory(dir=d) as first:
+            shutil.copyfile(d / "frames/00000000.jpg", Path(first) / "00000000.jpg")
+            state = model.init_state(
+                first, offload_video_to_cpu=True, offload_state_to_cpu=True
+            )
+        state["images"] = Frames(d / "frames", model.image_size)
+        state["num_frames"] = m["frames"]
         folder = d / "masks" / str(r.object_id)
         folder.mkdir(parents=True, exist_ok=True)
         keys = folder / "keys.json"

@@ -1,0 +1,5 @@
+diffusers==0.36.0
+transformers>=4.51,<5
+accelerate>=1.6,<2
+sentencepiece
+ftfy

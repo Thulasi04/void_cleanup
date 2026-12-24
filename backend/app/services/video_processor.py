@@ -71,6 +71,10 @@ def ingest(file):
 
 
 def encode(frames, target, rate, source):
+    sample = cv2.imread(str(frames / "00000000.jpg"))
+    if sample is None:
+        raise ValueError("Missing export frames")
+    odd = any(k % 2 for k in sample.shape[:2])
     ff(
         "-framerate",
         rate,
@@ -82,14 +86,12 @@ def encode(frames, target, rate, source):
         "0:v",
         "-map",
         "1:a:0?",
-        "-vf",
-        "pad=ceil(iw/2)*2:ceil(ih/2)*2",
         "-c:v",
         "libx264",
         "-crf",
         15,
         "-pix_fmt",
-        "yuv420p",
+        "yuv444p" if odd else "yuv420p",
         "-c:a",
         "aac",
         "-b:a",

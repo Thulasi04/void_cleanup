@@ -6,3 +6,5 @@ numpy
 httpx
 pytest
 tqdm
+python-dotenv
+onnxruntime>=1.20

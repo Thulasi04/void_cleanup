@@ -1,18 +1,23 @@
-import asyncio, base64, json, os, threading, zipfile
+import asyncio, base64, json, threading, zipfile
 from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
 from uuid import uuid4
+from dotenv import load_dotenv
 import cv2, numpy as np
 from fastapi import FastAPI, UploadFile, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PositiveInt
+from pathlib import Path
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env", interpolate=False)
 from .services import (
+    pipeline_selector,
     video_processor as video,
     mask_manager as masks,
     sam2_service as sam,
-    quadmask_service as quad,
-    void_service as engine,
 )
+
 
 app = FastAPI()
 pool = ThreadPoolExecutor(1)
@@ -28,10 +33,8 @@ class Request(BaseModel):
     negative: list[tuple[int, int]] = []
     mask: str = ""
     objects: list[PositiveInt] = []
-    effects: list[PositiveInt] = []
-    auto: bool = False
-    background: str = ""
-    prepared: str = ""
+    pipeline: Literal["auto", "fgt", "lama", "vace", "vace_local", "fgt_cpu", "e2hq"] = "auto"
+    temporal: bool = True
 
 
 def valid(s):
@@ -65,11 +68,7 @@ async def invalid(_, exc):
 
 @app.get("/api/system")
 def system():
-    return dict(
-        **engine.hardware(),
-        gemini=bool(os.getenv("GEMINI_API_KEY")),
-        sam=sam.CHECKPOINT.exists(),
-    )
+    return pipeline_selector.status()
 
 
 @app.post("/api/video/upload")
@@ -180,15 +179,10 @@ def propagate(r: Request):
     return queue(r, run)
 
 
-@app.post("/api/cleanup/prepare")
-def prepare(r: Request):
-    return queue(r, quad.prepare)
-
-
+@app.post("/api/cleanup/local")
 @app.post("/api/cleanup/process")
 def process(r: Request):
-    valid(r.prepared)
-    return queue(r, engine.infer)
+    return queue(r, pipeline_selector.render)
 
 
 @app.get("/api/cleanup/status/{job}")

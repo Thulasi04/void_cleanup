@@ -92,7 +92,8 @@ function App() {
     [playing, P] = useState(false);
   const [tool, T] = useState(0),
     [opacity, O] = useState(0.48),
-    [radius, R] = useState(18),
+    [size, setSize] = useState(36),
+    [split, setSplit] = useState(50),
     [zoom, Z] = useState(1),
     [pan, A] = useState([0, 0]),
     [scale, L] = useState(1);
@@ -100,8 +101,11 @@ function App() {
     [message, M] = useState("Ready"),
     [result, U] = useState(""),
     [mode, V] = useState(0);
-  const [bg, G] = useState(""),
-    [matte, showMatte] = useState(false);
+  const [pipeline, setPipeline] = useState("auto");
+  const [temporal, setTemporal] = useState(true);
+  const [method, setMethod] = useState("");
+  const [local, setLocal] = useState(true);
+  const [matte, showMatte] = useState(false);
   const video = useRef<HTMLVideoElement>(null),
     clean = useRef<HTMLVideoElement>(null),
     overlay = useRef<HTMLCanvasElement>(null),
@@ -116,13 +120,50 @@ function App() {
     s = clip?.video_id;
   const data = { video_id: s, frame, object_id: id };
 
-  const gpu = sys.cuda && sys.total >= 39 && sys.weights;
+  const extraWarning =
+    pipeline === "e2hq"
+      ? sys.e2hq_warning
+      : pipeline === "vace_local"
+        ? sys.vace_local_warning
+        : pipeline === "fgt_cpu"
+          ? sys.fgt_cpu_warning
+          : "";
+  const candidate = extraWarning
+    ? "SAM 2.1 + LaMa"
+    : pipeline === "e2hq"
+      ? "E2FGVI-HQ · Local CPU"
+      : pipeline === "vace_local"
+        ? "VACE 1.3B · Local CUDA"
+        : pipeline === "fgt_cpu"
+          ? "FGT · Local CPU"
+          : pipeline === "vace"
+            ? sys.vace_warning
+              ? "SAM 2.1 + LaMa"
+              : "VACE 14B · Cloud"
+            : pipeline === "lama" || sys.candidate === "lama"
+              ? "SAM 2.1 + LaMa"
+              : "FGT · pending preflight";
+  const gib = (x: number | null | undefined) =>
+    x == null ? "N/A" : x.toFixed(1) + " GiB";
   useEffect(() => {
-    request("system")
-      .then(S)
-      .catch(() => M("Backend unavailable"));
-  }, []);
+    let alive = true;
+    async function refresh() {
+      try {
+        const info = await request("system");
+        if (alive) S(info);
+      } catch {
+        if (alive) S({ warning: "Hardware check unavailable" });
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, busy ? 1500 : 10000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [busy]);
   function invalidate() {
+    setMethod("");
     showMatte(false);
     U("");
     V(0);
@@ -163,7 +204,7 @@ function App() {
       counter.current = 1;
       set([make(1)], 1);
       F(0);
-      G("");
+      setLocal(true);
       invalidate();
       Z(1);
       A([0, 0]);
@@ -253,22 +294,33 @@ function App() {
     ];
   }
   function edit(body: object, changes: Partial<Track>) {
-    run(async () => {
-      const response = await request(
-        "segmentation/" + ("mask" in body ? "update-mask" : "select"),
-        { ...data, ...body },
-      );
-      const [x, y, bw, bh] = response.bbox;
-      const thumb = surface(64, 48);
-      thumb.drawImage(video.current!, x, y, bw || w, bh || h, 0, 0, 64, 48);
-      patch({
-        ...changes,
-        masks: response.masks,
-        thumb: thumb.canvas.toDataURL(),
-        confirmed: false,
-        edited: !!active.masks[frame] || active.edited,
-      });
-    }, "Updating mask…");
+    run(
+      async () => {
+        const response = await request(
+          "segmentation/" + ("mask" in body ? "update-mask" : "select"),
+          { ...data, ...body },
+        );
+        const [x, y, bw, bh] = response.bbox;
+        const thumb = surface(64, 48);
+        thumb.drawImage(video.current!, x, y, bw || w, bh || h, 0, 0, 64, 48);
+        patch({
+          ...changes,
+          masks: response.masks,
+          thumb: thumb.canvas.toDataURL(),
+          confirmed: false,
+          edited: !!active.masks[frame] || active.edited,
+        });
+      },
+      "mask" in body ? "Mask correction…" : "Segmentation · SAM 2.1…",
+    );
+  }
+  const painting = mode === 0 && (tool === 2 || tool === 3);
+  const ring = useRef<HTMLDivElement>(null);
+  function wipe(e: PointerEvent) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setSplit(
+      Math.max(0, Math.min(100, (100 * (e.clientX - rect.left)) / rect.width)),
+    );
   }
   function down(e: PointerEvent) {
     if (busy || playing || !clip || (!active.visible && tool !== 4)) return;
@@ -288,6 +340,13 @@ function App() {
     }
   }
   function move(e: PointerEvent) {
+    if (ring.current) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      ring.current.style.left =
+        (100 * (e.clientX - rect.left)) / rect.width + "%";
+      ring.current.style.top =
+        (100 * (e.clientY - rect.top)) / rect.height + "%";
+    }
     const [a, b] = drag.current;
     if (a === undefined) return;
     if (tool === 4) {
@@ -298,7 +357,7 @@ function App() {
     const [x, y] = point(e);
     ctx.strokeStyle = tool === 2 ? "white" : "black";
     ctx.lineCap = "round";
-    ctx.lineWidth = 2 * radius;
+    ctx.lineWidth = size;
     ctx.beginPath();
     ctx.moveTo(a, b);
     ctx.lineTo(x + 0.01, y);
@@ -317,6 +376,19 @@ function App() {
     }
     drag.current = [];
   }
+  async function composite(ids: number[], choice = pipeline) {
+    const output = await job(
+      "cleanup/process",
+      { ...data, objects: ids, pipeline: choice, temporal },
+      M,
+    );
+    setMethod(
+      output.method +
+        (output.fallback ? " · Fallback · " + output.fallback : ""),
+    );
+    U(output.url);
+    V(1);
+  }
   async function propagate() {
     const res = await job("segmentation/propagate", data, M);
     if (Object.keys(res.masks).length !== n)
@@ -324,27 +396,7 @@ function App() {
     patch({ masks: res.masks, confirmed: true, visible: true });
     O(opacity || 0.48);
     const included = tracks.filter((t) => t.id === id || t.confirmed);
-    const objects = included.filter((t) => !t.effect).map((t) => t.id);
-    if (gpu && bg.trim() && objects.length) {
-      const info = await job(
-        "cleanup/prepare",
-        {
-          ...data,
-          objects,
-          effects: included.filter((t) => t.effect).map((t) => t.id),
-          background: bg,
-          auto: false,
-        },
-        M,
-      );
-      const output = await job(
-        "cleanup/process",
-        { ...data, prepared: info.prepared },
-        M,
-      );
-      U(output.url);
-      V(2);
-    }
+    if (local) await composite(included.map((t) => t.id));
     seek(0);
     if (video.current) {
       try {
@@ -389,7 +441,7 @@ function App() {
     <>
       <header>
         <Aperture className="brand" />
-        <strong>VOID</strong>
+        <strong>VFX</strong>
         <span className="muted">/</span> Cleanup Studio <i />
         {clip?.name}
         <i />
@@ -434,7 +486,10 @@ function App() {
               <button
                 key={i}
                 className={i === tool ? "on" : ""}
-                onClick={() => T(i)}
+                onClick={() => {
+                  T(i);
+                  V(0);
+                }}
               >
                 <Icon />
                 {labels[i]}
@@ -452,7 +507,10 @@ function App() {
                   key={name}
                   disabled={i > 0 && !result}
                   className={mode === i ? "on" : ""}
-                  onClick={() => V(i)}
+                  onClick={() => {
+                    if (i === 2) setSplit(50);
+                    V(i);
+                  }}
                 >
                   {name}
                 </button>
@@ -490,11 +548,8 @@ function App() {
                 </div>
               ) : (
                 <>
-                  <div
-                    className="pane"
-                    style={{ display: mode === 1 ? "none" : "" }}
-                  >
-                    <div style={style}>
+                  <div className="pane">
+                    <div style={{ ...style, overflow: "hidden" }}>
                       <video
                         ref={video}
                         src={"/api/video/preview/" + s}
@@ -520,45 +575,200 @@ function App() {
                         onPointerUp={up}
                         onPointerCancel={up}
                       />
-                    </div>
-                  </div>
-                  {result && (
-                    <div
-                      className="pane"
-                      style={{ display: mode === 0 ? "none" : "" }}
-                    >
-                      <div style={style}>
+                      {painting && !playing && !busy && (
+                        <div
+                          ref={ring}
+                          className="brush-ring"
+                          style={{ width: (100 * size) / w + "%" }}
+                        />
+                      )}
+                      {result && (
                         <video
                           muted
                           ref={clean}
                           src={result}
+                          style={{
+                            display: mode === 0 ? "none" : "block",
+                            clipPath:
+                              mode === 2 ? `inset(0 0 0 ${split}%)` : "none",
+                          }}
                           onLoadedMetadata={() => {
                             clean.current!.currentTime =
                               video.current!.currentTime;
                           }}
                         />
-                      </div>
+                      )}
+                      {mode === 2 && result && (
+                        <div
+                          className="wipe"
+                          role="slider"
+                          tabIndex={0}
+                          aria-label="Original visible"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(split)}
+                          aria-valuetext={Math.round(split) + "% original"}
+                          onPointerDown={(e) => {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                            wipe(e);
+                          }}
+                          onPointerMove={(e) => {
+                            if (e.currentTarget.hasPointerCapture(e.pointerId))
+                              wipe(e);
+                          }}
+                          onKeyDown={(e) => {
+                            const next: Record<string, number> = {
+                              Home: 0,
+                              End: 100,
+                              ArrowLeft: split - 1,
+                              ArrowRight: split + 1,
+                            };
+                            if (Object.hasOwn(next, e.key)) {
+                              e.preventDefault();
+                              setSplit(Math.max(0, Math.min(100, next[e.key])));
+                            }
+                          }}
+                        >
+                          <div
+                            className="divider"
+                            style={{ left: split + "%" }}
+                          >
+                            <span>‹ ›</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </>
               )}
             </div>
             <div className="bar muted">
-              {clip
-                ? w +
-                  " × " +
-                  h +
-                  "   ·   " +
-                  fps.toFixed(3) +
-                  " fps   ·   " +
-                  clip.duration.toFixed(2) +
-                  " s"
-                : "No clip"}
+              {painting ? (
+                <label className="size-control">
+                  {labels[tool]} size {range(size, 1, 300, setSize)}{" "}
+                  <output>{size} px</output>
+                </label>
+              ) : mode === 2 ? (
+                "← Drag left for cleaned · Drag right for original →"
+              ) : clip ? (
+                w +
+                " × " +
+                h +
+                "   ·   " +
+                fps.toFixed(3) +
+                " fps   ·   " +
+                clip.duration.toFixed(2) +
+                " s"
+              ) : (
+                "No clip"
+              )}
               <i />
               {busy ? "Working…" : labels[tool]} · {frame + 1} / {n}
             </div>
           </section>
           <aside>
+            <article className="hardware">
+              <b>GPU & PIPELINE</b>
+              <div className="gpu-name">{sys.name || "Checking hardware…"}</div>
+              <small>
+                {sys.manufacturer} · CUDA{" "}
+                {sys.compatible ? sys.cuda_build : "unavailable"}
+              </small>
+              <div className="memory">
+                {["total", "free", "used"].map((k) => (
+                  <span key={k}>
+                    {k}
+                    <strong>{gib(sys[k])}</strong>
+                  </span>
+                ))}
+              </div>
+              {sys.total != null && (
+                <>
+                  <meter min={0} max={sys.total} value={sys.used} />
+                  <small>
+                    Allocated {gib(sys.worker?.allocated ?? sys.allocated)} ·
+                    Reserved {gib(sys.worker?.reserved ?? sys.reserved)}
+                  </small>
+                </>
+              )}
+              <label>
+                Pipeline
+                <select
+                  value={pipeline}
+                  onChange={(e) => setPipeline(e.target.value)}
+                >
+                  <option value="auto">Automatic</option>
+                  <option value="e2hq">E2FGVI-HQ · Research CPU</option>
+                  <option value="fgt_cpu">FGT · Local CPU</option>
+                  <option value="vace_local">VACE 1.3B · Local CUDA</option>
+                  <option value="vace">VACE 14B · Paid endpoint</option>
+                  <option value="fgt">FGT Video Inpainting</option>
+                  <option value="lama">SAM 2.1 + LaMa</option>
+                </select>
+              </label>
+              <p className="route">
+                {sys.worker
+                  ? "FGT · running inference"
+                  : sys.candidate
+                    ? candidate
+                    : "Checking compatibility…"}
+              </p>
+              {pipeline === "vace" && (
+                <p className="warn">
+                  {sys.vace_warning
+                    ? sys.vace_warning + " Will use LaMa."
+                    : "Sends video frames and masks to your Hugging Face endpoint. GPU charges may apply. Failures switch to LaMa."}
+                </p>
+              )}
+              {pipeline === "e2hq" && (
+                <p className="warn">
+                  Non-commercial use only (CC BY-NC 4.0). Commercial use
+                  requires permission. Local CPU repair processes the selected
+                  region in short windows.
+                </p>
+              )}
+              {extraWarning && (
+                <p className="warn">{extraWarning} Will use LaMa.</p>
+              )}
+              {!extraWarning && pipeline === "fgt_cpu" && (
+                <p>
+                  Free local video repair. CPU inference is slow. Start with a
+                  short clip of at least five frames.
+                </p>
+              )}
+              {!extraWarning && pipeline === "vace_local" && (
+                <p>
+                  Downloads public weights from Hugging Face on first use.
+                  Footage stays local.
+                </p>
+              )}
+              {sys.warning && (pipeline === "auto" || pipeline === "fgt") && (
+                <p className="warn">
+                  {sys.warning}
+                  {pipeline === "fgt"
+                    ? " · FGT unavailable. Will use LaMa."
+                    : ""}
+                </p>
+              )}
+              {sys.lama === false && (
+                <p className="warn">
+                  LaMa missing. Run setup.sh to enable fallback.
+                </p>
+              )}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={temporal}
+                  onChange={(e) => setTemporal(e.target.checked)}
+                />
+                Stabilize LaMa frames
+              </label>
+              <small>
+                LaMa fills each frame independently. Stabilization can reduce
+                flicker, but motion artifacts may remain.
+              </small>
+              {busy && <p role="log">{message}</p>}
+            </article>
             <div className="bar">
               <b>OBJECTS</b>
               <i />
@@ -626,8 +836,8 @@ function App() {
                 {Math.round(opacity * 100)}%
               </label>
               <label>
-                Brush {range(radius, 1, 150, R)}
-                {radius}px
+                Diameter {range(size, 1, 300, setSize)}
+                {size}px
               </label>
               <label>
                 <input
@@ -637,38 +847,36 @@ function App() {
                 />
                 Affected region · shadow / reflection
               </label>
-              {gpu && (
-                <textarea
-                  value={bg}
-                  onChange={(e) => {
-                    G(e.target.value);
-                    invalidate();
-                  }}
-                  placeholder="Optional clean scene description for VOID removal"
+              <label>
+                <input
+                  type="checkbox"
+                  checked={local}
+                  onChange={(e) => setLocal(e.target.checked)}
                 />
-              )}
+                Remove selection after tracking
+              </label>
               <button
                 className="primary wide"
                 disabled={!Object.keys(active.masks).length}
-                onClick={() => run(propagate, "Tracking…")}
+                onClick={() => run(propagate, "Segmentation · tracking…")}
               >
-                <ScanLine /> Confirm & propagate
+                <ScanLine />{" "}
+                {local ? "Confirm & remove" : "Confirm & propagate"}
               </button>
-              {gpu && (
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={!Object.keys(active.masks).length}
-                    checked={active.confirmed}
-                    onChange={() => patch({ confirmed: !active.confirmed })}
-                  />
-                  Include in cleanup
-                </label>
-              )}
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={Object.keys(active.masks).length !== n}
+                  checked={active.confirmed}
+                  onChange={() => patch({ confirmed: !active.confirmed })}
+                />
+                Include in cleanup
+              </label>
             </article>
             {active.confirmed && Object.keys(active.masks).length === n && (
               <article>
                 <b>{result ? "CLEANUP RESULT" : "MASK RESULT"}</b>
+                {result && method && <p>{method}</p>}
                 <p>
                   Object {id} · {n} frames tracked
                 </p>
@@ -688,14 +896,34 @@ function App() {
                   <Download />
                   Download mask sequence
                 </a>
-                {!gpu && (
-                  <p>
-                    Object removal requires{" "}
-                    {sys.cuda && sys.total >= 39
-                      ? "VOID and CogVideoX weights"
-                      : "a CUDA GPU with 40 GB VRAM"}
-                    .
-                  </p>
+                <button
+                  className="wide"
+                  onClick={() =>
+                    run(async () => {
+                      await composite(
+                        tracks.filter((t) => t.confirmed).map((t) => t.id),
+                        "lama",
+                      );
+                      seek(0);
+                    }, "Retrying with LaMa…")
+                  }
+                >
+                  Retry with LaMa
+                </button>
+                {local && (
+                  <button
+                    className="wide"
+                    onClick={() =>
+                      run(async () => {
+                        await composite(
+                          tracks.filter((t) => t.confirmed).map((t) => t.id),
+                        );
+                        seek(0);
+                      }, "Rendering…")
+                    }
+                  >
+                    Render from tracked masks
+                  </button>
                 )}
               </article>
             )}
@@ -765,8 +993,8 @@ function App() {
         {busy ? "● " : ""}
         {message}
         <i />
-        SAM 2.1 · {sys.sam ? "Checkpoint installed" : "Check setup"}　 /　 VOID
-        Pass 1
+        SAM 2.1 · {sys.sam ? "Checkpoint installed" : "Check setup"}　 /　{" "}
+        {sys.candidate ? candidate : "Checking GPU…"}
       </div>
     </>
   );
