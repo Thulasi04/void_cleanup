@@ -1,5 +1,22 @@
-diffusers==0.36.0
-transformers>=4.51,<5
-accelerate>=1.6,<2
-sentencepiece
+# Native single-GPU inference dependencies. Torch and FlashAttention are installed separately.
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+diffusers==0.33.1
+transformers==4.51.3
+tokenizers==0.21.1
+accelerate==1.6.0
+huggingface-hub==0.30.2
+decord==0.6.0
+einops
+tqdm
+easydict
 ftfy
+sentencepiece
+imageio
+imageio-ffmpeg
+dashscope
+packaging
+ninja
+setuptools<81
+wheel
+psutil

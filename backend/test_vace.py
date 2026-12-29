@@ -74,14 +74,8 @@ def test_local_no_cuda_never_uploads(monkeypatch, tmp_path):
     for name in ("load_model", "process_video", "unload_model"):
         monkeypatch.setattr(sel.LaMa, name, lambda *args: None)
     monkeypatch.setattr(sel.export_service, "export", lambda *args: {})
-    result = sel.render(
-        tmp_path,
-        {},
-        SimpleNamespace(objects=[1], pipeline="vace_local", temporal=True),
-        print,
-        "test",
-    )
-    assert result["pipeline"] == "lama" and "CUDA" in result["fallback"]
+    with pytest.raises(ValueError, match="NVIDIA"):
+        sel.render(tmp_path, {}, SimpleNamespace(objects=[1], pipeline="vace_local", temporal=True), print, "test")
 
 
 def test_local_window_padding():

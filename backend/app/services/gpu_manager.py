@@ -1,21 +1,12 @@
 """Probe PyTorch before loading weights. Keep this service single-process."""
 
 import gc
-import os
 import platform
 import subprocess
 from functools import lru_cache
 
 GIB = 1024**3
-MIN_TOTAL = float(os.getenv("FGT_MIN_TOTAL_GIB", "20"))
-MIN_FREE = float(os.getenv("FGT_MIN_FREE_GIB", "16"))
-RESERVE = float(os.getenv("FGT_RESERVE_GIB", "4"))
-if not all(0 < x < 1024 for x in (MIN_TOTAL, MIN_FREE, RESERVE)):
-    raise ValueError("Invalid FGT memory settings")
-
-blocked = ""
-worker_memory = None
-
+RESERVE = 4  # GiB held back for SAM2 tracking
 
 @lru_cache
 def apple_name():
@@ -98,20 +89,7 @@ def inspect():
                 pass
     except Exception as exc:
         info["reason"] = f"CUDA check failed · {exc}"
-    info["worker"] = worker_memory
     return info
-
-
-def rejection(hw):
-    if blocked:
-        return blocked
-    if not hw["cuda"] or not hw["compatible"] or hw["manufacturer"] != "NVIDIA":
-        return hw["reason"] or "Compatible NVIDIA CUDA required"
-    if hw["total"] < MIN_TOTAL:
-        return f"Total VRAM below {MIN_TOTAL:g} GiB threshold"
-    if hw["free"] < MIN_FREE or hw["free"] <= RESERVE:
-        return f"Insufficient free VRAM · minimum {MIN_FREE:g} GiB, reserve {RESERVE:g} GiB"
-    return ""
 
 
 def release():

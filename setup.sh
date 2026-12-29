@@ -12,9 +12,12 @@ checkout() {
 checkout sam2 facebookresearch/sam2 2b90b9f5ceec907a1c18123530e92e794ad901a4
 
 test -x .venv/bin/python || uv venv --python 3.11
-if [ "${1:-}" = cuda ]; then
+if [ "${1:-}" = office ]; then
+    uv pip install torch==2.7.0 torchvision==0.22.0 --index-url https://download.pytorch.org/whl/cu128
+    SAM2_BUILD_CUDA=0 uv pip install -r backend/requirements.txt -e models/sam2
+elif [ "${1:-}" = cuda ]; then
     uv pip install torch torchvision --index-url "https://download.pytorch.org/whl/${TORCH_CUDA_INDEX:-cu128}"
-    SAM2_BUILD_CUDA=0 uv pip install -r backend/requirements.txt -r backend/vace-requirements.txt -e models/sam2
+    SAM2_BUILD_CUDA=0 uv pip install -r backend/requirements.txt -e models/sam2
 else
     SAM2_BUILD_CUDA=0 uv pip install -r backend/requirements.txt torch torchvision -e models/sam2
 fi
@@ -34,6 +37,3 @@ cd frontend
 npm ci
 npm run build
 cd ..
-if [ "${1:-}" = cuda ]; then
-    ./setup-fgt.sh || echo "FGT setup failed. LaMa is installed. Retry ./setup-fgt.sh before testing FGT." >&2
-fi

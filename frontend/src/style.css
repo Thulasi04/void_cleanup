@@ -413,3 +413,52 @@ canvas:hover + .brush-ring {
 .wipe:focus-visible .divider span {
   border-color: var(--accent);
 }
+.diff-controls .dimensions {
+  display: flex;
+  gap: 8px;
+}
+.dimensions label {
+  flex: 1;
+  min-width: 0;
+}
+.dimensions input {
+  min-width: 0;
+  width: 100%;
+  background: #242c32;
+  color: inherit;
+  border: var(--line);
+  border-radius: 4px;
+  padding: 5px;
+}
+.diff-controls small {
+  display: block;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.diff-controls a {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.wan-prompt {
+  display: grid;
+}
+.wan-prompt textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  background: #242c32;
+  color: inherit;
+  line-height: 1.45;
+  border: var(--line);
+  border-radius: 5px;
+  padding: 8px;
+}
+
+video.wan-preview {
+  position: static;
+  width: 100%;
+  height: auto;
+  max-height: 245px;
+  object-fit: contain;
+  touch-action: auto;
+}

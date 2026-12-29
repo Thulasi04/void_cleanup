@@ -14,7 +14,7 @@ def write(folder, i, image):
         raise OSError("Frame write failed. Check disk space.")
 
 
-def export(d, m, job, folder, progress):
+def export(d, m, job, folder, progress, validate=None):
     progress("Export · encoding MP4 and source audio")
     work = d / job
     work.mkdir(exist_ok=True)
@@ -45,6 +45,8 @@ def export(d, m, job, folder, progress):
         Fraction(info["avg_frame_rate"]),
     ) != (m["frames"], m["width"], m["height"], Fraction(m["rate"])):
         raise ValueError("Export failed source geometry or timing validation")
+    if validate:
+        validate(target, m["width"], m["height"], m["rate"], m["frames"])
     os.replace(target, work / "clean.mp4")
     (d / "latest").write_text(job)
     return dict(url=f"/api/video/export/{d.name}?job={job}", frames=m["frames"])

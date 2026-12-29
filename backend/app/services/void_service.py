@@ -67,7 +67,7 @@ def infer(d, m, r, progress, job):
             )
     progress(f"Loading VOID Pass 1 · {len(seqs)} windows")
     args = [
-        sys.executable,
+        os.getenv("VOID_PYTHON", sys.executable),
         "inference/cogvideox_fun/predict_v2v.py",
         "--config",
         "config/quadmask_cogvideox.py",

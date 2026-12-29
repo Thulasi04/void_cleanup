@@ -5,6 +5,20 @@ from .video_processor import VOID
 SCRIPTS = VOID / "VLM-MASK-REASONER"
 
 
+def check_setup():
+    if not os.getenv("GEMINI_API_KEY"):
+        raise ValueError("Set GEMINI_API_KEY or disable automatic effects.")
+    for script in ("stage2_vlm_analysis.py", "stage3a_generate_grey_masks_v2.py", "stage4_combine_masks.py"):
+        if not (SCRIPTS / script).is_file():
+            raise ValueError("Install VLM-MASK-REASONER in models/void or disable automatic effects.")
+    try:
+        subprocess.run([os.getenv("VLM_PYTHON", sys.executable), "-c",
+                        "import openai; from sam3.model_builder import build_sam3_image_model"],
+                       cwd=VOID, check=True, timeout=90)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Set VLM_PYTHON to an environment with OpenAI and SAM3 or disable automatic effects.") from None
+
+
 def analyze(folder, description, progress):
     key = os.getenv("GEMINI_API_KEY")
     if not key:

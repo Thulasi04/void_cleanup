@@ -101,7 +101,59 @@ function App() {
     [message, M] = useState("Ready"),
     [result, U] = useState(""),
     [mode, V] = useState(0);
+  const [quadUrl, setQuadUrl] = useState("");
+  const [autoEffects, setAutoEffects] = useState(false);
+  const selected = tracks.filter(
+    (t) => t.visible && Object.keys(t.masks).length,
+  );
+  const primary = selected.filter((t) => !t.effect);
+  const effects = selected.filter((t) => t.effect);
   const [pipeline, setPipeline] = useState("auto");
+  const nativeWan = pipeline === "vace_local";
+  const isVoid = pipeline === "void";
+  const requiresConfirmation =
+    nativeWan ||
+    isVoid ||
+    pipeline === "propainter" ||
+    pipeline === "diffueraser";
+  const engine = nativeWan
+    ? "VACE"
+    : isVoid
+      ? "Netflix VOID"
+      : pipeline === "propainter"
+        ? "ProPainter"
+        : "DiffuEraser";
+  const [prompt, setPrompt] = useState<string>();
+  const [background, setBackground] = useState("");
+  const [cancelId, setCancelId] = useState("");
+  const [preset, setPreset] = useState("640x360");
+  const [custom, setCustom] = useState([640, 360]);
+  const [width, height] =
+    preset === "aspect"
+      ? clip && clip.height > clip.width
+        ? [480, 832]
+        : [832, 480]
+      : preset === "custom"
+        ? custom
+        : preset.split("x").map(Number);
+  const [confirmation, setConfirmation] = useState("");
+  const [baseline, setBaseline] = useState(false);
+  const [testState, setTestState] = useState("Not tested");
+  const [sample, setSample] = useState("");
+  const [metrics, setMetrics] = useState<any>();
+  const [diffError, setDiffError] = useState("");
+  const includedIds = tracks.filter((t) => t.confirmed).map((t) => t.id);
+  function clearTest() {
+    setTestState("Not tested");
+    setMetrics(undefined);
+    setSample("");
+    setDiffError("");
+  }
+  function resetConfirmation() {
+    setConfirmation("");
+    setBaseline(false);
+    clearTest();
+  }
   const [temporal, setTemporal] = useState(true);
   const [method, setMethod] = useState("");
   const [local, setLocal] = useState(true);
@@ -120,29 +172,24 @@ function App() {
     s = clip?.video_id;
   const data = { video_id: s, frame, object_id: id };
 
-  const extraWarning =
-    pipeline === "e2hq"
-      ? sys.e2hq_warning
-      : pipeline === "vace_local"
-        ? sys.vace_local_warning
-        : pipeline === "fgt_cpu"
-          ? sys.fgt_cpu_warning
-          : "";
-  const candidate = extraWarning
-    ? "SAM 2.1 + LaMa"
-    : pipeline === "e2hq"
-      ? "E2FGVI-HQ · Local CPU"
-      : pipeline === "vace_local"
-        ? "VACE 1.3B · Local CUDA"
-        : pipeline === "fgt_cpu"
-          ? "FGT · Local CPU"
-          : pipeline === "vace"
-            ? sys.vace_warning
-              ? "SAM 2.1 + LaMa"
-              : "VACE 14B · Cloud"
-            : pipeline === "lama" || sys.candidate === "lama"
-              ? "SAM 2.1 + LaMa"
-              : "FGT · pending preflight";
+  const warning = nativeWan
+    ? sys.vace_local_warning
+    : isVoid
+      ? sys.total >= 39
+        ? ""
+        : "Netflix VOID requires at least 40 GB CUDA VRAM."
+      : sys.diffueraser_warning;
+  const diffBlocked = requiresConfirmation && !!warning;
+  const candidate = requiresConfirmation
+    ? engine +
+      (diffBlocked
+        ? " unavailable"
+        : !nativeWan && !isVoid && sys.diffueraser_remote
+          ? " · SSH GPU"
+          : " · Local CUDA")
+    : pipeline === "vace" && !sys.vace_warning
+      ? "VACE 14B · Cloud"
+      : "SAM 2.1 + LaMa";
   const gib = (x: number | null | undefined) =>
     x == null ? "N/A" : x.toFixed(1) + " GiB";
   useEffect(() => {
@@ -163,6 +210,8 @@ function App() {
     };
   }, [busy]);
   function invalidate() {
+    resetConfirmation();
+    setQuadUrl("");
     setMethod("");
     showMatte(false);
     U("");
@@ -191,6 +240,7 @@ function App() {
     } catch (e) {
       M(String(e));
     } finally {
+      setCancelId("");
       B(false);
     }
   }
@@ -389,6 +439,124 @@ function App() {
     U(output.url);
     V(1);
   }
+  async function confirmSelection() {
+    setDiffError("");
+    const response = await request("mask/confirm", {
+      ...data,
+      objects: includedIds,
+    });
+    resetConfirmation();
+    setConfirmation(response.confirmation);
+  }
+  async function renderConfirmed(test: boolean) {
+    setDiffError("");
+    setMetrics(undefined);
+    if (test) {
+      setTestState("Checking…");
+      setSample("");
+    } else {
+      U("");
+      V(0);
+      setMethod("");
+    }
+    try {
+      if (!clip) throw Error("Upload a video first.");
+      if (!confirmation)
+        throw Error("Track the object and click Confirm Mask first.");
+      if (
+        ![width, height].every(
+          (x) => Number.isInteger(x) && x >= 64 && x <= 1920,
+        ) ||
+        Math.max(width, height) < 256
+      )
+        throw Error(
+          "Enter whole pixels from 64 to 1920, with one side at least 256.",
+        );
+      if (
+        nativeWan &&
+        !(
+          (width === 832 && height === 480) ||
+          (width === 480 && height === 832)
+        )
+      )
+        throw Error("VACE supports 832 × 480 or 480 × 832.");
+      if (nativeWan && !(prompt ?? sys.wan?.prompt ?? "").trim())
+        throw Error("Enter an object removal prompt.");
+      if (
+        pipeline === "diffueraser" &&
+        width === 960 &&
+        height === 540 &&
+        !baseline
+      )
+        throw Error("Pass Test Resolution at 640 × 360 first.");
+      const out = await job(
+        test
+          ? nativeWan
+            ? "vace/test"
+            : "diffueraser/test"
+          : "cleanup/process",
+        {
+          ...data,
+          objects: includedIds,
+          width,
+          height,
+          confirmation,
+          pipeline,
+          prompt: nativeWan
+            ? (prompt ?? sys.wan?.prompt)
+            : isVoid
+              ? background
+              : undefined,
+          effects: tracks
+            .filter((t) => t.confirmed && t.effect)
+            .map((t) => t.id),
+        },
+        M,
+        nativeWan ? setCancelId : undefined,
+      );
+      setMetrics(out.metrics);
+      if (test) {
+        setTestState("Passed");
+        setSample(out.url);
+        if (width === 640 && height === 360) setBaseline(true);
+      } else {
+        setMethod(
+          isVoid ? out.method : out.method + " · " + width + " × " + height,
+        );
+        U(out.url);
+        V(1);
+        seek(0);
+      }
+    } catch (err) {
+      if (test) setTestState("Failed");
+      setDiffError(err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  }
+  async function generateQuadmask() {
+    resetConfirmation();
+    setQuadUrl("");
+    const output = await job(
+      "quadmask/generate",
+      {
+        ...data,
+        objects: primary.map((t) => t.id),
+        effects: effects.map((t) => t.id),
+        auto: autoEffects,
+      },
+      M,
+    );
+    set(
+      tracks.map((t) => {
+        const updated = output.tracks.find(
+          (item: { object_id: number }) => item.object_id === t.id,
+        );
+        return updated ? { ...t, masks: updated.masks } : t;
+      }),
+      id,
+    );
+    setQuadUrl(output.url);
+  }
   async function propagate() {
     const res = await job("segmentation/propagate", data, M);
     if (Object.keys(res.masks).length !== n)
@@ -396,7 +564,8 @@ function App() {
     patch({ masks: res.masks, confirmed: true, visible: true });
     O(opacity || 0.48);
     const included = tracks.filter((t) => t.id === id || t.confirmed);
-    if (local) await composite(included.map((t) => t.id));
+    if (local && !requiresConfirmation)
+      await composite(included.map((t) => t.id));
     seek(0);
     if (video.current) {
       try {
@@ -468,6 +637,20 @@ function App() {
           <Download />
           Export MP4
         </a>
+        {busy && cancelId && (
+          <button
+            onClick={async () => {
+              try {
+                await request("jobs/" + cancelId + "/cancel", {});
+                M("Cancelling…");
+              } catch (e) {
+                M(String(e));
+              }
+            }}
+          >
+            Cancel VACE
+          </button>
+        )}
       </header>
       <input
         ref={file}
@@ -667,6 +850,51 @@ function App() {
             </div>
           </section>
           <aside>
+            {clip && (
+              <article>
+                <b>QUADMASK VIDEO</b>
+                <p>
+                  {primary.length
+                    ? `${primary.length} primary · ${effects.length} affected · ${n} frames`
+                    : "Pause on any frame and click or paint the object to remove."}
+                </p>
+                <small>
+                  Uses all visible selections. For shadows or reflections, add
+                  another object and mark it as an affected region.
+                </small>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={autoEffects}
+                    onChange={(e) => {
+                      setAutoEffects(e.target.checked);
+                      setQuadUrl("");
+                    }}
+                  />
+                  Detect effects with Gemini + SAM3
+                </label>
+                {autoEffects && (
+                  <p>
+                    Scene images and mask information will be sent to Gemini.
+                    Requires a configured VLM environment.
+                  </p>
+                )}
+                <button
+                  className="primary wide"
+                  disabled={!primary.length}
+                  onClick={() =>
+                    run(generateQuadmask, "Tracking quadmask selections…")
+                  }
+                >
+                  <ScanLine /> Generate Quadmask
+                </button>
+                {quadUrl && (
+                  <a className="wide" download="quadmask_0.mp4" href={quadUrl}>
+                    <Download /> Download Quadmask MP4
+                  </a>
+                )}
+              </article>
+            )}
             <article className="hardware">
               <b>GPU & PIPELINE</b>
               <div className="gpu-name">{sys.name || "Checking hardware…"}</div>
@@ -686,8 +914,8 @@ function App() {
                 <>
                   <meter min={0} max={sys.total} value={sys.used} />
                   <small>
-                    Allocated {gib(sys.worker?.allocated ?? sys.allocated)} ·
-                    Reserved {gib(sys.worker?.reserved ?? sys.reserved)}
+                    Allocated {gib(sys.allocated)} · Reserved{" "}
+                    {gib(sys.reserved)}
                   </small>
                 </>
               )}
@@ -695,59 +923,289 @@ function App() {
                 Pipeline
                 <select
                   value={pipeline}
-                  onChange={(e) => setPipeline(e.target.value)}
+                  onChange={(e) => {
+                    resetConfirmation();
+                    setPreset(
+                      e.target.value === "vace_local" ? "832x480" : "640x360",
+                    );
+                    setCustom(
+                      e.target.value === "vace_local" ? [832, 480] : [640, 360],
+                    );
+                    setPipeline(e.target.value);
+                  }}
                 >
                   <option value="auto">Automatic</option>
-                  <option value="e2hq">E2FGVI-HQ · Research CPU</option>
-                  <option value="fgt_cpu">FGT · Local CPU</option>
+                  <option value="diffueraser">DiffuEraser · GPU</option>
                   <option value="vace_local">VACE 1.3B · Local CUDA</option>
+                  <option value="void">Netflix VOID</option>
+                  <option value="propainter">ProPainter</option>
                   <option value="vace">VACE 14B · Paid endpoint</option>
-                  <option value="fgt">FGT Video Inpainting</option>
                   <option value="lama">SAM 2.1 + LaMa</option>
                 </select>
               </label>
               <p className="route">
-                {sys.worker
-                  ? "FGT · running inference"
-                  : sys.candidate
-                    ? candidate
-                    : "Checking compatibility…"}
+                {sys.candidate ? candidate : "Checking compatibility…"}
               </p>
+              {requiresConfirmation && (
+                <div className="diff-controls">
+                  <small>
+                    {clip
+                      ? `Input ${w} × ${h} · ${clip.duration.toFixed(2)} s · ${n} frames`
+                      : "Upload a video first."}
+                  </small>
+                  <p className={diffBlocked ? "warn" : ""}>
+                    {warning ||
+                      (!nativeWan && !isVoid && sys.diffueraser_remote
+                        ? "Sends video and masks to your SSH GPU server."
+                        : "Local CUDA · real inference only.")}
+                  </p>
+                  {nativeWan && (
+                    <>
+                      <label className="wan-prompt">
+                        Object removal prompt
+                        <textarea
+                          rows={6}
+                          value={prompt ?? sys.wan?.prompt ?? ""}
+                          maxLength={3000}
+                          onChange={(e) => {
+                            clearTest();
+                            setPrompt(e.target.value);
+                          }}
+                        />
+                      </label>
+                      <small>
+                        {sys.wan?.missing?.length
+                          ? sys.wan.missing.length + " model files missing"
+                          : "Model files checked before loading"}
+                      </small>
+                      {sys.wan?.installed && (
+                        <button
+                          className="wide"
+                          onClick={() =>
+                            run(async () => {
+                              setDiffError("");
+                              try {
+                                await job("vace/download", {}, M, setCancelId);
+                                S(await request("system"));
+                              } catch (e) {
+                                setDiffError(String(e));
+                                throw e;
+                              }
+                            }, "Checking model files…")
+                          }
+                        >
+                          {sys.wan.missing.length
+                            ? "Download VACE weights"
+                            : "Verify VACE weights"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {isVoid && (
+                    <label className="wan-prompt">
+                      Remaining background
+                      <textarea
+                        value={background}
+                        onChange={(e) => setBackground(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {!isVoid && (
+                    <>
+                      <label>
+                        Resolution
+                        <select
+                          aria-label="Resolution"
+                          value={preset}
+                          onChange={(e) => {
+                            clearTest();
+                            setPreset(e.target.value);
+                          }}
+                        >
+                          {nativeWan ? (
+                            <>
+                              <option value="832x480">
+                                832 × 480 · Recommended
+                              </option>
+                              <option value="aspect">
+                                Original aspect ratio
+                              </option>
+                            </>
+                          ) : (
+                            <>
+                              <option value="640x360">
+                                640 × 360 · Recommended
+                              </option>
+                              <option value="960x540">
+                                960 × 540 · Medium
+                              </option>
+                              <option value="1280x720">
+                                1280 × 720 · High
+                              </option>
+                            </>
+                          )}
+                          <option value="custom">Custom Resolution</option>
+                        </select>
+                      </label>
+                      {preset === "custom" && nativeWan && (
+                        <label>
+                          Custom resolution
+                          <select
+                            aria-label="Custom resolution"
+                            value={custom.join("x")}
+                            onChange={(e) => {
+                              clearTest();
+                              setCustom(e.target.value.split("x").map(Number));
+                            }}
+                          >
+                            <option value="832x480">832 × 480</option>
+                            <option value="480x832">480 × 832</option>
+                          </select>
+                        </label>
+                      )}
+                      {preset === "custom" && !nativeWan && (
+                        <div className="dimensions">
+                          {["Width", "Height"].map((name, i) => (
+                            <label key={name}>
+                              {name}
+                              <input
+                                aria-label={name}
+                                type="number"
+                                min="64"
+                                max="1920"
+                                value={custom[i] || ""}
+                                onChange={(e) => {
+                                  clearTest();
+                                  setCustom(
+                                    custom.map((v, j) =>
+                                      i === j ? Number(e.target.value) : v,
+                                    ),
+                                  );
+                                }}
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      <small>
+                        {nativeWan ? (
+                          `Canvas ${width} × ${height} · fit with padding`
+                        ) : (
+                          <>
+                            Target {width} × {height} · padded to{" "}
+                            {Math.ceil(width / 8) * 8} ×{" "}
+                            {Math.ceil(height / 8) * 8}. Minimum 22 frames.
+                          </>
+                        )}
+                      </small>
+                      {width * height >= 1280 * 720 && (
+                        <p className="warn">
+                          May exceed 32 GB VRAM. No automatic downgrade.
+                        </p>
+                      )}
+                      {pipeline === "diffueraser" &&
+                        width === 960 &&
+                        height === 540 &&
+                        !baseline && (
+                          <p className="warn">Pass the 640 × 360 test first.</p>
+                        )}
+                    </>
+                  )}
+                  <p>
+                    SAM2 ·{" "}
+                    {confirmation
+                      ? "Mask confirmed"
+                      : includedIds.length
+                        ? "Review tracks " + includedIds.join(", ")
+                        : "Select an object and track it below"}
+                  </p>
+                  <button
+                    className="wide"
+                    disabled={!includedIds.length || !!confirmation}
+                    onClick={() => run(confirmSelection, "Confirming mask…")}
+                  >
+                    Confirm Mask
+                  </button>
+                  {(nativeWan || pipeline === "diffueraser") && (
+                    <>
+                      <button
+                        className="wide"
+                        onClick={() =>
+                          run(
+                            () => renderConfirmed(true),
+                            "Checking resolution…",
+                          )
+                        }
+                      >
+                        {nativeWan ? "Test VACE" : "Test Resolution"}
+                      </button>
+                      <small>
+                        Test · {testState}{" "}
+                        {sample && (
+                          <a href={sample} target="_blank" rel="noreferrer">
+                            Open test clip
+                          </a>
+                        )}
+                      </small>
+                      {sample && nativeWan && (
+                        <video
+                          aria-label="VACE test preview"
+                          className="wan-preview"
+                          controls
+                          src={sample}
+                        />
+                      )}
+                    </>
+                  )}
+                  <button
+                    className="primary wide"
+                    disabled={!confirmation || diffBlocked}
+                    onClick={() =>
+                      run(() => renderConfirmed(false), "Preparing frames…")
+                    }
+                  >
+                    Run {engine}
+                  </button>
+                  {busy && <p>{message}</p>}
+                  {diffError && (
+                    <p role="alert" className="warn">
+                      {diffError}
+                    </p>
+                  )}
+                  {metrics && (
+                    <p>
+                      {metrics.gpu} · {gib(metrics.free)} free /{" "}
+                      {gib(metrics.total)} total
+                      <br />
+                      {nativeWan && (
+                        <>
+                          Load {metrics.load.toFixed(1)} s · Inference{" "}
+                          {metrics.inference.toFixed(1)} s<br />
+                          Output {metrics.output_width} ×{" "}
+                          {metrics.output_height}
+                          <br />
+                        </>
+                      )}
+                      Peak allocated {gib(metrics.peak)} ·{" "}
+                      {metrics.processing.toFixed(1)} s · {metrics.frames}{" "}
+                      frames
+                    </p>
+                  )}
+                  {result && method.includes(engine) && (
+                    <small>
+                      {method} ·{" "}
+                      <a href={result} download="clean.mp4">
+                        {result}
+                      </a>
+                    </small>
+                  )}
+                </div>
+              )}
               {pipeline === "vace" && (
                 <p className="warn">
                   {sys.vace_warning
                     ? sys.vace_warning + " Will use LaMa."
                     : "Sends video frames and masks to your Hugging Face endpoint. GPU charges may apply. Failures switch to LaMa."}
-                </p>
-              )}
-              {pipeline === "e2hq" && (
-                <p className="warn">
-                  Non-commercial use only (CC BY-NC 4.0). Commercial use
-                  requires permission. Local CPU repair processes the selected
-                  region in short windows.
-                </p>
-              )}
-              {extraWarning && (
-                <p className="warn">{extraWarning} Will use LaMa.</p>
-              )}
-              {!extraWarning && pipeline === "fgt_cpu" && (
-                <p>
-                  Free local video repair. CPU inference is slow. Start with a
-                  short clip of at least five frames.
-                </p>
-              )}
-              {!extraWarning && pipeline === "vace_local" && (
-                <p>
-                  Downloads public weights from Hugging Face on first use.
-                  Footage stays local.
-                </p>
-              )}
-              {sys.warning && (pipeline === "auto" || pipeline === "fgt") && (
-                <p className="warn">
-                  {sys.warning}
-                  {pipeline === "fgt"
-                    ? " · FGT unavailable. Will use LaMa."
-                    : ""}
                 </p>
               )}
               {sys.lama === false && (
@@ -798,7 +1256,9 @@ function App() {
                   Object {t.id} {t.effect ? "· FX" : ""}
                   <small>
                     {t.confirmed
-                      ? "Confirmed"
+                      ? requiresConfirmation && !confirmation
+                        ? "Tracked"
+                        : "Confirmed"
                       : Object.keys(t.masks).length + " frames"}
                     {t.edited ? " · corrected" : ""}
                   </small>
@@ -808,6 +1268,7 @@ function App() {
                   title="Visibility"
                   onClick={(e) => {
                     e.stopPropagation();
+                    setQuadUrl("");
                     set(
                       tracks.map((q) =>
                         q === t ? { ...t, visible: !t.visible } : q,
@@ -847,21 +1308,27 @@ function App() {
                 />
                 Affected region · shadow / reflection
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={local}
-                  onChange={(e) => setLocal(e.target.checked)}
-                />
-                Remove selection after tracking
-              </label>
+              {!requiresConfirmation && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={local}
+                    onChange={(e) => setLocal(e.target.checked)}
+                  />
+                  Remove selection after tracking
+                </label>
+              )}
               <button
                 className="primary wide"
                 disabled={!Object.keys(active.masks).length}
                 onClick={() => run(propagate, "Segmentation · tracking…")}
               >
                 <ScanLine />{" "}
-                {local ? "Confirm & remove" : "Confirm & propagate"}
+                {requiresConfirmation
+                  ? "Track Mask"
+                  : local
+                    ? "Confirm & remove"
+                    : "Confirm & propagate"}
               </button>
               <label>
                 <input
@@ -910,8 +1377,9 @@ function App() {
                 >
                   Retry with LaMa
                 </button>
-                {local && (
+                {local && !requiresConfirmation && (
                   <button
+                    disabled={diffBlocked}
                     className="wide"
                     onClick={() =>
                       run(async () => {

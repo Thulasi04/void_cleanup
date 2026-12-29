@@ -12,9 +12,8 @@ def prepare(d, m, r, progress, job):
         raise ValueError("Describe the remaining scene for manual processing")
     folder = d / job
     folder.mkdir()
-    combine = runpy.run_path(str(vlm.SCRIPTS / "stage4_combine_masks.py"))[
-        "combine_masks"
-    ]
+    if r.auto:
+        combine = runpy.run_path(str(vlm.SCRIPTS / "stage4_combine_masks.py"))["combine_masks"]
     first = None
     progress("Checking tracks")
     for i in range(m["frames"]):
@@ -55,7 +54,13 @@ def prepare(d, m, r, progress, job):
             if not ok or frame.shape[:2] != a.shape:
                 raise ValueError("Invalid SAM 3 affected track")
             b |= frame[:, :, 0] < 191
-        q = combine((~a).astype("uint8") * 255, np.where(b, 127, 255).astype("uint8"))
+        if r.auto:
+            q = combine((~a).astype("uint8") * 255, np.where(b, 127, 255).astype("uint8"))
+        else:
+            # Local export also works without the external VOID checkout.
+            q = np.where(a, np.where(b, 63, 0), np.where(b, 127, 255)).astype("uint8")
+        if i == 0:
+            q[q == 127] = 255
         if not cv2.imwrite(str(folder / f"quad/{i:08}.png"), q):
             raise ValueError("Cannot store quadmask")
         progress(f"Quadmask {i + 1} / {m['frames']}")
@@ -63,3 +68,20 @@ def prepare(d, m, r, progress, job):
         cap.release()
     (folder / "prompt.json").write_text(json.dumps(dict(bg=bg)))
     return dict(prepared=job, background=bg, automatic=r.auto, frames=m["frames"])
+
+
+def export(d, m, r, progress, job):
+    folder = d / job
+    try:
+        result = prepare(d, m, r, progress, job)
+        progress("Encoding lossless quadmask")
+        # RGB lossless avoids rounding grey levels through limited-range YUV.
+        temp = folder / "encoding.mp4"
+        ff("-framerate", m["rate"], "-i", folder / "quad/%08d.png",
+           "-an", "-c:v", "libx264rgb", "-crf", 0, "-preset", "veryfast",
+           "-movflags", "+faststart", temp)
+        temp.replace(folder / "quadmask_0.mp4")
+        return result
+    finally:
+        for name in ("black", "quad"):
+            shutil.rmtree(folder / name, ignore_errors=True)
