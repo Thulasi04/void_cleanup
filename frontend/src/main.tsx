@@ -850,6 +850,119 @@ function App() {
             </div>
           </section>
           <aside>
+            <div className="bar">
+              <b>OBJECTS</b>
+              <i />
+              <button
+                onClick={() => {
+                  const t = make(++counter.current);
+                  set([...tracks, t], t.id);
+                }}
+              >
+                <Plus /> Add
+              </button>
+            </div>
+            {tracks.map((t) => (
+              <div
+                key={t.id}
+                className={"track " + (id === t.id ? "chosen" : "")}
+                onClick={() => set(tracks, t.id)}
+              >
+                <div
+                  className="thumb"
+                  style={{
+                    borderColor: t.color,
+                    backgroundImage: t.thumb ? "url(" + t.thumb + ")" : "",
+                  }}
+                />
+                <div>
+                  Object {t.id} {t.effect ? "· FX" : ""}
+                  <small>
+                    {t.confirmed
+                      ? requiresConfirmation && !confirmation
+                        ? "Tracked"
+                        : "Confirmed"
+                      : Object.keys(t.masks).length + " frames"}
+                    {t.edited ? " · corrected" : ""}
+                  </small>
+                </div>
+                <i />
+                <button
+                  title="Visibility"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setQuadUrl("");
+                    set(
+                      tracks.map((q) =>
+                        q === t ? { ...t, visible: !t.visible } : q,
+                      ),
+                      id,
+                    );
+                  }}
+                >
+                  {t.visible ? <Eye /> : <EyeOff />}
+                </button>
+                <button
+                  title="Delete"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove(t.id);
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            ))}
+            <article>
+              <b>MASK PROPERTIES</b>
+              <label>
+                Opacity {range(opacity, 0, 1, O, 0.01)}
+                {Math.round(opacity * 100)}%
+              </label>
+              <label>
+                Diameter {range(size, 1, 300, setSize)}
+                {size}px
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={active.effect}
+                  onChange={() => patch({ effect: !active.effect })}
+                />
+                Affected region · shadow / reflection
+              </label>
+              {!requiresConfirmation && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={local}
+                    onChange={(e) => setLocal(e.target.checked)}
+                  />
+                  Remove selection after tracking
+                </label>
+              )}
+              <button
+                className="primary wide"
+                disabled={!Object.keys(active.masks).length}
+                onClick={() => run(propagate, "Segmentation · tracking…")}
+              >
+                <ScanLine />{" "}
+                {requiresConfirmation
+                  ? "Track Mask"
+                  : local
+                    ? "Confirm & remove"
+                    : "Confirm & propagate"}
+              </button>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={Object.keys(active.masks).length !== n}
+                  checked={active.confirmed}
+                  onChange={() => patch({ confirmed: !active.confirmed })}
+                />
+                Include in cleanup
+              </label>
+            </article>
             {clip && (
               <article>
                 <b>QUADMASK VIDEO</b>
@@ -948,6 +1061,16 @@ function App() {
               </p>
               {requiresConfirmation && (
                 <div className="diff-controls">
+                  {pipeline === "diffueraser" && (
+                    <div className="repair-steps">
+                      <b>SAM 2.1 → ProPainter → DiffuEraser</b>
+                      <small>
+                        Confirm the mask, then run DiffuEraser. ProPainter
+                        automatically fills the masked area. DiffuEraser refines
+                        that fill using the original video and mask.
+                      </small>
+                    </div>
+                  )}
                   <small>
                     {clip
                       ? `Input ${w} × ${h} · ${clip.duration.toFixed(2)} s · ${n} frames`
@@ -1112,7 +1235,7 @@ function App() {
                     </>
                   )}
                   <p>
-                    SAM2 ·{" "}
+                    SAM 2.1 ·{" "}
                     {confirmation
                       ? "Mask confirmed"
                       : includedIds.length
@@ -1226,119 +1349,6 @@ function App() {
                 flicker, but motion artifacts may remain.
               </small>
               {busy && <p role="log">{message}</p>}
-            </article>
-            <div className="bar">
-              <b>OBJECTS</b>
-              <i />
-              <button
-                onClick={() => {
-                  const t = make(++counter.current);
-                  set([...tracks, t], t.id);
-                }}
-              >
-                <Plus /> Add
-              </button>
-            </div>
-            {tracks.map((t) => (
-              <div
-                key={t.id}
-                className={"track " + (id === t.id ? "chosen" : "")}
-                onClick={() => set(tracks, t.id)}
-              >
-                <div
-                  className="thumb"
-                  style={{
-                    borderColor: t.color,
-                    backgroundImage: t.thumb ? "url(" + t.thumb + ")" : "",
-                  }}
-                />
-                <div>
-                  Object {t.id} {t.effect ? "· FX" : ""}
-                  <small>
-                    {t.confirmed
-                      ? requiresConfirmation && !confirmation
-                        ? "Tracked"
-                        : "Confirmed"
-                      : Object.keys(t.masks).length + " frames"}
-                    {t.edited ? " · corrected" : ""}
-                  </small>
-                </div>
-                <i />
-                <button
-                  title="Visibility"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setQuadUrl("");
-                    set(
-                      tracks.map((q) =>
-                        q === t ? { ...t, visible: !t.visible } : q,
-                      ),
-                      id,
-                    );
-                  }}
-                >
-                  {t.visible ? <Eye /> : <EyeOff />}
-                </button>
-                <button
-                  title="Delete"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    remove(t.id);
-                  }}
-                >
-                  <Trash2 />
-                </button>
-              </div>
-            ))}
-            <article>
-              <b>MASK PROPERTIES</b>
-              <label>
-                Opacity {range(opacity, 0, 1, O, 0.01)}
-                {Math.round(opacity * 100)}%
-              </label>
-              <label>
-                Diameter {range(size, 1, 300, setSize)}
-                {size}px
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={active.effect}
-                  onChange={() => patch({ effect: !active.effect })}
-                />
-                Affected region · shadow / reflection
-              </label>
-              {!requiresConfirmation && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={local}
-                    onChange={(e) => setLocal(e.target.checked)}
-                  />
-                  Remove selection after tracking
-                </label>
-              )}
-              <button
-                className="primary wide"
-                disabled={!Object.keys(active.masks).length}
-                onClick={() => run(propagate, "Segmentation · tracking…")}
-              >
-                <ScanLine />{" "}
-                {requiresConfirmation
-                  ? "Track Mask"
-                  : local
-                    ? "Confirm & remove"
-                    : "Confirm & propagate"}
-              </button>
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={Object.keys(active.masks).length !== n}
-                  checked={active.confirmed}
-                  onChange={() => patch({ confirmed: !active.confirmed })}
-                />
-                Include in cleanup
-              </label>
             </article>
             {active.confirmed && Object.keys(active.masks).length === n && (
               <article>

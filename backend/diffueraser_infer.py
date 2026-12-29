@@ -2,7 +2,7 @@
 import gc
 import json
 from pathlib import Path
-from diffueraser_worker import align_prior
+from diffueraser_worker import align_prior, validate_prior
 import sys
 import time
 
@@ -38,14 +38,16 @@ def run():
     length = spec["seconds"]
     stage("Loading ProPainter")
     prop = Propainter("weights/propainter", device=device)
-    stage("Running ProPainter inference")
+    stage("ProPainter · reconstructing the masked background")
     prop.forward(video, mask, prior, video_length=length, ref_stride=10,
                  neighbor_length=10, subvideo_length=50, mask_dilation=8)
     del prop
     gc.collect()
     torch.cuda.empty_cache()
     aligned = str(folder / "aligned.mp4")
+    stage("Checking ProPainter reconstruction")
     align_prior(prior, aligned, spec["rate"])
+    validate_prior(aligned, spec["frames"], spec["rate"])
     if spec.get("prior_only"):
         import subprocess
         subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", aligned,
@@ -54,9 +56,9 @@ def run():
     stage("Loading DiffuEraser")
     model = DiffuEraser(device, "weights/stable-diffusion-v1-5", "weights/sd-vae-ft-mse",
                         "weights/diffuEraser", ckpt="2-Step")
-    stage("Running DiffuEraser inference")
+    stage("DiffuEraser · refining the ProPainter reconstruction")
     model.forward(video, mask, aligned, output, max_img_size=spec["limit"],
-                  video_length=length, mask_dilation_iter=8, guidance_scale=None)
+                  video_length=length, mask_dilation_iter=8, guidance_scale=None, blended=True)
     torch.cuda.synchronize()
 
 

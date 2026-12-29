@@ -1,6 +1,6 @@
 # VFX Cleanup Studio
 
-For the SAM2 and DiffuEraser workflow, see the [RTX 5090 setup and test checklist](docs/diffueraser.md).
+For the SAM 2.1 and DiffuEraser workflow, see the [RTX 5090 setup and test checklist](docs/diffueraser.md).
 
 Automatic runs SAM 2.1 Tiny with LaMa locally without credentials. VACE 1.3B runs on an NVIDIA GPU. The separate 14B option uses a protected cloud endpoint. HANDOFF.md and docs/previous-build.md describe the previous build.
 
@@ -28,7 +28,7 @@ Run one backend worker to serialize GPU jobs.
 
 1. Upload a short clip. FFprobe reads timing and dimensions. The backend keeps the source, extracted frames and object masks separately.
 2. Click the target and confirm tracking. SAM 2.1 Tiny propagates masks. For difficult shots, disable automatic removal, inspect the overlap frames and erase any visible passing car from the removal mask. Paint missing parts of the target and render from the corrected masks.
-3. Automatic releases SAM2 and runs LaMa locally. Optional optical flow stabilization can reduce flicker.
+3. Automatic releases SAM 2.1 and runs LaMa locally. Optional optical flow stabilization can reduce flicker.
 4. FFmpeg assembles a preview and export at source dimensions and nominal frame rate with the first audio track when present. Variable frame timing is normalized to constant frame rate. Review synchronization on variable-rate clips.
 
 ## Operations
@@ -67,4 +67,4 @@ Optional **Detect effects with Gemini + SAM3** sends scene imagery and mask info
 
 Select **Pipeline → DiffuEraser · GPU**. Click the object, choose **Track Mask**, review the overlay and correct it with the brush, eraser or point tools. Track again after changing prompts. Select the desired tracks with **Include in cleanup** and click **Confirm Mask**. Start with **Test Resolution** at 640 × 360. A short test produces a separate silent sample. **Run DiffuEraser** processes the full clip. Review **Compare** and choose **Export MP4**.
 
-Mac development uses real SAM2 on CPU. DiffuEraser requires an NVIDIA environment. Its test and final render never substitute another model. The office configuration has not yet been verified on a 5090. See [installation, dependencies, API and troubleshooting](docs/diffueraser.md).
+Mac development uses real SAM 2.1 on CPU. DiffuEraser requires an NVIDIA environment. Its test and final render never substitute another model. The office configuration has not yet been verified on a 5090. See [installation, dependencies, API and troubleshooting](docs/diffueraser.md).

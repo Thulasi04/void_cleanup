@@ -61,7 +61,7 @@ try {
       .getByText("Tracked", { exact: true })
       .waitFor({ timeout: 120000 });
     await page.getByRole("button", { name: "Confirm Mask" }).click();
-    await page.getByText(/SAM2 · Mask confirmed/).waitFor();
+    await page.getByText(/SAM 2.1 · Mask confirmed/).waitFor();
     await page.getByText("Test Resolution", { exact: true }).click();
     await page
       .getByRole("alert")
@@ -89,7 +89,7 @@ try {
       .selectOption("480x832");
     await page.getByText(/Canvas 480 × 832/).waitFor();
     await page.getByRole("button", { name: "Confirm Mask" }).click();
-    await page.getByText(/SAM2 · Mask confirmed/).waitFor();
+    await page.getByText(/SAM 2.1 · Mask confirmed/).waitFor();
     await page.getByText("Test VACE", { exact: true }).click();
     await page
       .getByRole("alert")

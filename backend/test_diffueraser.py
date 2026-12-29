@@ -97,3 +97,18 @@ def test_prior_timing(tmp_path):
     assert cap.get(cv2.CAP_PROP_FRAME_COUNT) == 24
     assert cap.get(cv2.CAP_PROP_FPS) == 30000/1001
     cap.release()
+    de.worker.validate_prior(target, 24, "30000/1001")
+    with pytest.raises(ValueError, match="ProPainter prior"):
+        de.worker.validate_prior(target, 25, "30000/1001")
+    with pytest.raises(ValueError, match="ProPainter prior"):
+        de.worker.validate_prior(target, 24, "30")
+
+
+def test_blend_repair():
+    mask = np.zeros((24, 32), np.uint8)
+    mask[8:16, 8:24] = 1
+    source = np.zeros((24, 32, 3), np.uint8)
+    cleaned = de.blend_repair(source, np.full_like(source, 255), mask)
+    assert np.all(cleaned[mask == 1] == 255)
+    assert 0 < cleaned[12, 6, 0] < cleaned[12, 7, 0] < 255
+    assert np.array_equal(cleaned[:, :5], source[:, :5])

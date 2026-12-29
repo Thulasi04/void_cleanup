@@ -37,6 +37,14 @@ def remote(folder, frames):
     return folder / "remote/diffueraser_result.mp4"
 
 
+def blend_repair(original, filled, mask):
+    # Fully replace selected pixels and feather only the outer three pixels.
+    alpha = mask.astype(np.float32)
+    edge = cv2.GaussianBlur(alpha, (7, 7), 1.5)
+    alpha = np.maximum(alpha, edge)[:, :, None]
+    return np.rint(original * (1 - alpha) + filled * alpha).astype(np.uint8)
+
+
 class DiffuEraser(Pipeline):
     @staticmethod
     def check_compatibility(hw):
@@ -92,9 +100,9 @@ class DiffuEraser(Pipeline):
             ff("-framerate", m["rate"], "-start_number", offset, "-i", src,
                "-frames:v", count, "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv444p",
                "-crf", 0, folder / name)
-        spec = dict(size=size, prior_only=r.pipeline == "propainter", seconds=math.ceil(count / Fraction(m["rate"])), limit=max(size), rate=m["rate"])
+        spec = dict(frames=count, size=size, prior_only=r.pipeline == "propainter", seconds=math.ceil(count / Fraction(m["rate"])), limit=max(size), rate=m["rate"])
         (folder / "request.json").write_text(json.dumps(spec))
-        self.progress("Loading ProPainter" if spec["prior_only"] else "Loading DiffuEraser · running ProPainter and diffusion")
+        self.progress("Loading ProPainter" if spec["prior_only"] else "Starting ProPainter → DiffuEraser")
         try:
             result = remote(folder, count) if HOST else worker.infer(folder, count, self.progress)
         except (OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
@@ -103,7 +111,7 @@ class DiffuEraser(Pipeline):
             raise ValueError("DiffuEraser returned incomplete output.")
         self.metrics = json.loads((folder / "metrics.json").read_text())
         self.metrics.update(start=start, frames=count, width=width, height=height, padded=size)
-        self.progress("Reconstructing video")
+        self.progress("Blending the repair into the original frames")
         cap = cv2.VideoCapture(str(result))
         try:
             for i in range(count):
@@ -112,8 +120,11 @@ class DiffuEraser(Pipeline):
                     raise ValueError("DiffuEraser returned incomplete or misaligned frames.")
                 original, mask = read_frame(d, m, r.objects, start+i)
                 filled = cv2.resize(image[y:y+sh, x:x+sw], (w, h), interpolation=cv2.INTER_CUBIC)
-                region = cv2.dilate(mask, np.ones((7, 7), np.uint8)).astype(bool)
-                original[region] = filled[region]
+                if spec["prior_only"]:
+                    region = cv2.dilate(mask, np.ones((7, 7), np.uint8)).astype(bool)
+                    original[region] = filled[region]
+                else:
+                    original = blend_repair(original, filled, mask)
                 export_service.write(folder, i, original)
             if cap.read()[0]:
                 raise ValueError("DiffuEraser returned extra frames.")

@@ -1,5 +1,6 @@
 """Run from the studio checkout on a CUDA host, locally or through SSH."""
 import json
+from fractions import Fraction
 import os
 from pathlib import Path
 import shutil
@@ -44,6 +45,19 @@ def align_prior(prior, aligned, rate):
     # frame to satisfy the reference implementation's exact FPS check.
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-r", rate,
                     "-i", prior, "-c:v", "libx264", "-crf", "0", aligned], check=True)
+
+
+def validate_prior(path, count, rate):
+    # ProPainter can work at a smaller spatial resolution. DiffuEraser
+    # resizes the prior, but needs one decoded frame per source frame.
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+        "-show_entries", "stream=nb_read_frames,avg_frame_rate", "-of", "json", path,
+    ])
+    streams = json.loads(probe)["streams"]
+    if (not streams or streams[0].get("nb_read_frames") != str(count)
+            or Fraction(streams[0]["avg_frame_rate"]) != Fraction(rate)):
+        raise ValueError("ProPainter prior does not match the source frame count or FPS.")
 
 
 def infer(folder, frames, progress=None):
