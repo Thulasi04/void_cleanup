@@ -24,6 +24,10 @@ On NVIDIA Linux or WSL2 with a working CUDA driver, use the following commands a
 
 Run one backend worker to serialize GPU jobs.
 
+## Optional SAM 2.1 Hiera Large checkpoint
+
+After setup, run `./download-sam2-large.sh` to download the [official Large checkpoint](https://huggingface.co/facebook/sam2.1-hiera-large) into `models/sam2/checkpoints/`. The script checks SHA-256 and reuses an existing verified file. The editor continues to use Tiny.
+
 ## Processing a shot
 
 1. Upload a short clip. FFprobe reads timing and dimensions. The backend keeps the source, extracted frames and object masks separately.
